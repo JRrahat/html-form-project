@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizQR — Business QR Code Generator</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- QRCode.js Library for real scannable QR generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .qr-container canvas, .qr-container img {
+            margin: 0 auto;
+            border-radius: 8px;
+        }
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .animate-toast {
+            animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Soft neumorphic surface system */
+        body { background: #e9eef5; }
+        header { background: rgba(233,238,245,.92) !important; border-color: #dce3ed !important; }
+        footer { background: #e9eef5 !important; border-color: #dce3ed !important; }
+        main .bg-white, #view-login .bg-white, #view-dashboard .bg-white {
+            background: #e9eef5 !important;
+            border-color: transparent !important;
+            box-shadow: 9px 9px 20px rgba(163,177,198,.38), -9px -9px 20px rgba(255,255,255,.88) !important;
+        }
+        input:not([type="color"]), select, textarea {
+            background: #e9eef5 !important;
+            border-color: transparent !important;
+            box-shadow: inset 4px 4px 8px rgba(163,177,198,.30), inset -4px -4px 8px rgba(255,255,255,.9);
+        }
+        input:not([type="color"]):focus, select:focus, textarea:focus {
+            background: #edf2f9 !important;
+            box-shadow: inset 2px 2px 5px rgba(163,177,198,.24), inset -2px -2px 5px rgba(255,255,255,.9), 0 0 0 2px rgba(99,102,241,.18) !important;
+        }
+        button { transition: transform .18s ease, box-shadow .18s ease, filter .18s ease; }
+        button:active { transform: translateY(1px) scale(.985); }
+        #business-card-preview { box-shadow: 12px 12px 24px rgba(15,23,42,.22), -5px -5px 14px rgba(255,255,255,.12); }
+        #otp-modal > div { color: #172033; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- ==================== CLEAN MAIN MENU BAR ==================== -->
+    <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <!-- Brand Logo -->
+            <a href="#home" onclick="navigateTo('landing'); return false;" class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm shadow-indigo-200">
+                    <i data-lucide="qr-code" class="w-5 h-5"></i>
+                </div>
+                <span class="font-bold text-xl tracking-tight text-slate-900">Biz<span class="text-indigo-600">QR</span></span>
+            </a>
+
+            <!-- Public Navigation (Default: Home & Log In) -->
+            <nav id="public-nav" class="flex items-center gap-2">
+                <button id="menu-home" onclick="navigateTo('landing')" class="px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-indigo-50 text-indigo-600">
+                    Home
+                </button>
+                <button id="menu-login" onclick="navigateTo('login')" class="px-4 py-2 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center gap-1.5">
+                    <i data-lucide="lock" class="w-4 h-4"></i>
+                    <span>Log In</span>
+                </button>
+            </nav>
+
+            <!-- Authenticated Admin Navigation (Shown only after Admin Logs In) -->
+            <nav id="admin-nav" class="hidden items-center gap-2">
+                <button id="menu-dashboard" onclick="navigateTo('dashboard')" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-indigo-50 text-indigo-600 transition-all flex items-center gap-1.5">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                    <span>Dashboard</span>
+                </button>
+                <button onclick="handleAdminLogout()" class="px-3.5 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-all flex items-center gap-1.5">
+                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                    <span>Logout</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- ==================== NOTIFICATION TOAST CONTAINER ==================== -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 max-w-sm w-full pointer-events-none space-y-2"></div>
+
+    <!-- ==================== MAIN CONTENT AREA ==================== -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <!-- ============================================================ -->
+        <!-- VIEW 1: LANDING PAGE (BUSINESS QR GENERATOR)                 -->
+        <!-- ============================================================ -->
+        <section id="view-landing" class="space-y-8">
+            <!-- Hero Section -->
+            <div class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 sm:p-10 text-white shadow-lg relative overflow-hidden">
+                <div class="absolute inset-0 opacity-10 bg-[radial-gradient(#818cf8_1px,transparent_1px)] [background-size:20px_20px]"></div>
+                <div class="relative z-10 max-w-2xl">
+                    <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+                        Generate an Official QR Code for Your Business
+                    </h1>
+                    <p class="text-slate-300 text-sm sm:text-base mt-3 leading-relaxed">
+                        Enter your business information, verify your email address, and download a custom scannable QR code for your storefront, packaging, and digital cards.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Two-Column Generator Layout -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+                <!-- Left Column: Business Information Form -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
+                    <div class="border-b border-slate-100 pb-4 mb-6">
+                        <h2 class="text-lg font-bold text-slate-900">Business Information</h2>
+                    </div>
+
+                    <form id="business-qr-form" onsubmit="handleBusinessSubmit(event)" class="space-y-5">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                            <!-- Business Name -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Business Name *</label>
+                                <div class="relative">
+                                    <i data-lucide="building-2" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                                    <input type="text" id="biz-name" required placeholder="e.g., Artisan Roast Coffee" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none transition-all">
+                                </div>
+                            </div>
+
+                            <!-- Owner Name -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Owner / Contact Name *</label>
+                                <div class="relative">
+                                    <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                                    <input type="text" id="biz-owner" required placeholder="e.g., Nadia Rahman" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none transition-all">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Business Email + Dedicated Email Verification Option -->
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider">Business Email *</label>
+                                <span id="email-verified-badge" class="hidden inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Verified
+                                </span>
+                            </div>
+                            <div class="flex flex-col sm:flex-row gap-2.5">
+                                <div class="relative flex-1">
+                                    <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                                    <input type="email" id="biz-email" required placeholder="owner@yourbusiness.com" oninput="resetEmailVerification()" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none transition-all">
+                                </div>
+                                <button type="button" id="verify-email-btn" onclick="initiateEmailVerification()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-all shrink-0 flex items-center justify-center gap-1.5">
+                                    <i data-lucide="mail-check" class="w-4 h-4"></i>
+                                    <span>Verify Email</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                            <!-- Phone Number -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Phone Number *</label>
+                                <div class="relative">
+                                    <i data-lucide="phone" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                                    <input type="tel" id="biz-phone" required placeholder="+1 (555) 234-5678" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none transition-all">
+                                </div>
+                            </div>
+
+                            <!-- Website URL -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Website URL *</label>
+                                <div class="relative">
+                                    <i data-lucide="globe" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                                    <input type="text" id="biz-url" required inputmode="url" autocomplete="url" pattern="www\.[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(:[0-9]{1,5})?(/[^\s]*)?" title="Enter your website as www.example.com" placeholder="www.yourbusiness.com" oninput="this.setCustomValidity('')" oninvalid="this.setCustomValidity('Enter your website as www.example.com')" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none transition-all">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                            <!-- Business Category -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Business Category *</label>
+                                <select id="biz-category" required class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none transition-all">
+                                    <option value="Food & Beverage">Food & Beverage</option>
+                                    <option value="Retail & E-Commerce">Retail & E-Commerce</option>
+                                    <option value="Technology & SaaS">Technology & SaaS</option>
+                                    <option value="Healthcare & Wellness">Healthcare & Wellness</option>
+                                    <option value="Consulting & Agency">Consulting & Agency</option>
+                                    <option value="Hospitality & Travel">Hospitality & Travel</option>
+                                </select>
+                            </div>
+
+                            <!-- QR Brand Color -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">QR Brand Color</label>
+                                <div class="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                                    <input type="color" id="biz-color" value="#1e1b4b" oninput="updateLivePreviewCard()" class="w-8 h-8 rounded-lg cursor-pointer border-0 bg-transparent">
+                                    <span id="color-hex-label" class="text-xs font-mono text-slate-600 uppercase">#1e1b4b</span>
+                                    <div class="ml-auto flex gap-1.5">
+                                        <button type="button" onclick="setPresetColor('#1e1b4b')" class="w-5 h-5 rounded-full bg-[#1e1b4b] border border-white shadow-sm"></button>
+                                        <button type="button" onclick="setPresetColor('#4f46e5')" class="w-5 h-5 rounded-full bg-[#4f46e5] border border-white shadow-sm"></button>
+                                        <button type="button" onclick="setPresetColor('#0f766e')" class="w-5 h-5 rounded-full bg-[#0f766e] border border-white shadow-sm"></button>
+                                        <button type="button" onclick="setPresetColor('#be123c')" class="w-5 h-5 rounded-full bg-[#be123c] border border-white shadow-sm"></button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Business Address -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Business Address *</label>
+                            <div class="relative">
+                                <i data-lucide="map-pin" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                                <input type="text" id="biz-address" required placeholder="e.g., 120 Market Street, Suite 400" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none transition-all">
+                            </div>
+                        </div>
+
+                        <!-- Submit Button -->
+                        <div class="pt-2">
+                            <button type="submit" class="w-full py-3 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm shadow-md shadow-indigo-200 transition-all flex items-center justify-center gap-2">
+                                <i data-lucide="qr-code" class="w-4 h-4"></i>
+                                <span>Generate Business QR Code</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Right Column: Live Business Card & Generated QR Output -->
+                <div class="lg:col-span-5 space-y-6">
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Business QR Preview</span>
+                            <span id="qr-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
+                                Ready
+                            </span>
+                        </div>
+
+                        <!-- Branded Business Card -->
+                        <div id="business-card-preview" class="rounded-2xl p-6 text-white shadow-lg transition-all duration-300" style="background: linear-gradient(135deg, #1e1b4b 0%, #0f172a 100%);">
+                            <div class="flex items-start justify-between gap-4">
+                                <div class="space-y-1 min-w-0">
+                                    <span id="preview-category" class="inline-block text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded bg-white/15 text-white/90">
+                                        Food & Beverage
+                                    </span>
+                                    <h3 id="preview-biz-name" class="text-xl font-bold truncate pt-1">Your Business Name</h3>
+                                    <p id="preview-owner" class="text-xs text-white/75">Owner Name</p>
+                                </div>
+                                <div class="w-10 h-10 rounded-xl bg-white/15 backdrop-blur-sm flex items-center justify-center shrink-0">
+                                    <i data-lucide="qr-code" class="w-5 h-5 text-white"></i>
+                                </div>
+                            </div>
+
+                            <!-- QR Container Box -->
+                            <div class="my-6 bg-white rounded-xl p-4 flex flex-col items-center justify-center min-h-[210px] shadow-inner">
+                                <div id="qrcode-output" class="qr-container flex items-center justify-center">
+                                    <div id="qr-placeholder" class="text-center py-6 px-4">
+                                        <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2">
+                                            <i data-lucide="qr-code" class="w-6 h-6"></i>
+                                        </div>
+                                        <p class="text-xs font-semibold text-slate-700">Your QR Code Appears Here</p>
+                                        <p class="text-[11px] text-slate-400 mt-1">Verify your email & submit the form to generate.</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Contact Footer -->
+                            <div class="space-y-1.5 text-xs text-white/85 border-t border-white/15 pt-4">
+                                <div class="flex items-center gap-2 truncate">
+                                    <i data-lucide="globe" class="w-3.5 h-3.5 shrink-0 text-white/70"></i>
+                                    <span id="preview-url" class="truncate">www.yourbusiness.com</span>
+                                </div>
+                                <div class="flex items-center gap-2 truncate text-[11px] text-white/75">
+                                    <i data-lucide="map-pin" class="w-3.5 h-3.5 shrink-0 text-white/70"></i>
+                                    <span id="preview-address" class="truncate">120 Market Street, Suite 400</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2 text-[11px] text-white/70 pt-0.5">
+                                    <span id="preview-email" class="truncate">owner@yourbusiness.com</span>
+                                    <span id="preview-phone" class="shrink-0">+1 (555) 234-5678</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Post-Generation Actions -->
+                        <div id="qr-verified-actions" class="hidden mt-5 space-y-3">
+                            <div class="grid grid-cols-2 gap-3">
+                                <button type="button" onclick="downloadQRCode()" class="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+                                    <i data-lucide="download" class="w-4 h-4"></i>
+                                    <span>Download PNG</span>
+                                </button>
+                                <button type="button" onclick="createAnotherQR()" class="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs sm:text-sm transition-all flex items-center justify-center gap-2">
+                                    <i data-lucide="plus" class="w-4 h-4"></i>
+                                    <span>Create Another</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- VIEW 2: SEPARATE ADMIN LOGIN PANEL ("LOG IN")                -->
+        <!-- ============================================================ -->
+        <section id="view-login" class="hidden max-w-md mx-auto py-10">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-lg p-6 sm:p-8">
+                <div class="text-center mb-6">
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center mx-auto mb-3 shadow-md shadow-indigo-200">
+                        <i data-lucide="shield-check" class="w-6 h-6"></i>
+                    </div>
+                    <h2 class="text-xl font-bold text-slate-900">Admin Log In</h2>
+                    <p class="text-xs text-slate-500 mt-1">Sign in to access the administration dashboard</p>
+                </div>
+
+                <!-- Credentials Box -->
+                <div class="mb-5 p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                    <div class="text-slate-700 font-mono">
+                        <span>User: <strong>admin</strong></span>
+                        <span class="mx-1.5 text-slate-300">|</span>
+                        <span>Pass: <strong>admin999</strong></span>
+                    </div>
+                    <button type="button" onclick="fillAdminCredentials()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition-colors">
+                        Auto-Fill
+                    </button>
+                </div>
+
+                <div id="login-error-box" class="hidden mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+                    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                    <span>Invalid username or password.</span>
+                </div>
+
+                <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Username</label>
+                        <div class="relative">
+                            <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                            <input type="text" id="admin-user" required placeholder="Enter username" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Password</label>
+                        <div class="relative">
+                            <i data-lucide="key-round" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                            <input type="password" id="admin-pass" required placeholder="Enter password" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm transition-all flex items-center justify-center gap-2 mt-2">
+                        <span>Log In</span>
+                        <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- VIEW 3: ADMIN DASHBOARD (INSIDE ADMIN PANEL AFTER LOGIN)     -->
+        <!-- ============================================================ -->
+        <section id="view-dashboard" class="hidden space-y-6">
+            <!-- Dashboard Header -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Admin Dashboard</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Manage business QR code submissions and email verification records</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button onclick="exportCSV()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+                        <span>Export CSV</span>
+                    </button>
+                    <button onclick="handleAdminLogout()" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5">
+                        <i data-lucide="log-out" class="w-4 h-4"></i>
+                        <span>Logout</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Summary Stats Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Requests</span>
+                        <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                            <i data-lucide="qr-code" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <p id="kpi-total" class="text-2xl font-extrabold text-slate-900 mt-2">0</p>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Verified Emails</span>
+                        <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                            <i data-lucide="mail-check" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <p id="kpi-verified" class="text-2xl font-extrabold text-emerald-600 mt-2">0</p>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Active QR Codes</span>
+                        <div class="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center">
+                            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <p id="kpi-active" class="text-2xl font-extrabold text-sky-600 mt-2">0</p>
+                </div>
+            </div>
+
+            <!-- Search, Filter & Table -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row gap-3 justify-between items-center bg-slate-50/50">
+                    <div class="relative w-full sm:w-80">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5"></i>
+                        <input type="text" id="admin-search" oninput="renderAdminTable()" placeholder="Search business name or email..." class="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none">
+                    </div>
+                    <div class="flex items-center gap-2 w-full sm:w-auto">
+                        <select id="admin-status-filter" onchange="renderAdminTable()" class="w-full sm:w-auto px-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl outline-none">
+                            <option value="all">All Statuses</option>
+                            <option value="Active">Active</option>
+                            <option value="Revoked">Revoked</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <th class="py-3.5 px-4">Business Name</th>
+                                <th class="py-3.5 px-4">Owner</th>
+                                <th class="py-3.5 px-4">Email</th>
+                                <th class="py-3.5 px-4">Category</th>
+                                <th class="py-3.5 px-4">Date</th>
+                                <th class="py-3.5 px-4">Status</th>
+                                <th class="py-3.5 px-4 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-table-body" class="divide-y divide-slate-100 text-sm">
+                            <!-- Dynamically populated rows -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ==================== MODAL 1: EMAIL VERIFICATION (6-DIGIT OTP) ==================== -->
+    <div id="otp-modal" role="dialog" aria-modal="true" aria-labelledby="otp-modal-title" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 p-4">
+        <div class="bg-[#eef2f9] rounded-[2rem] max-w-md w-full p-6 sm:p-8 shadow-[18px_18px_40px_rgba(0,0,0,.22),-10px_-10px_28px_rgba(255,255,255,.12)] border border-white/70 relative">
+            <button onclick="closeOtpModal()" class="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+
+            <div class="text-center mb-6">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3 border border-indigo-100">
+                    <i data-lucide="mail-check" class="w-6 h-6"></i>
+                </div>
+                <h3 id="otp-modal-title" class="text-xl font-bold text-slate-900">Email Verification</h3>
+                <p class="text-xs text-slate-500 mt-1.5">
+                    Enter the 6-digit verification code sent to <strong id="otp-target-email" class="text-slate-800">email@domain.com</strong>
+                </p>
+            </div>
+
+            <div id="otp-error-msg" class="hidden mb-4 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs text-center font-medium">
+                Invalid verification code. Please try again.
+            </div>
+
+            <div id="otp-demo-code-panel" class="mb-4 rounded-2xl bg-[#e8edf6] p-4 text-center shadow-[inset_5px_5px_12px_rgba(148,163,184,.28),inset_-5px_-5px_12px_rgba(255,255,255,.9)]">
+                <p class="text-[10px] font-bold uppercase tracking-widest text-slate-500">Preview verification code</p>
+                <div class="mt-1 flex items-center justify-center gap-3">
+                    <strong id="otp-demo-code" class="font-mono text-2xl tracking-[0.3em] text-indigo-700">••••••</strong>
+                    <button type="button" onclick="applyOtpCode(currentOtpCode)" class="rounded-xl px-3 py-2 text-xs font-bold text-indigo-700 bg-[#edf2fb] shadow-[4px_4px_8px_rgba(148,163,184,.25),-4px_-4px_8px_rgba(255,255,255,.9)]">Auto-fill</button>
+                </div>
+                <p class="mt-2 text-[10px] text-slate-500">Demo mode: no email server is connected, so use this code to test verification.</p>
+            </div>
+
+            <form onsubmit="verifyOtpSubmission(event)" class="space-y-4">
+                <div>
+                    <input type="text" id="otp-input" maxlength="6" pattern="\d{6}" required placeholder="000000" class="w-full text-center font-mono text-2xl tracking-[0.5em] font-bold py-3 px-4 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none">
+                </div>
+
+                <button type="submit" class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md shadow-indigo-200 transition-all">
+                    Confirm Verification Code
+                </button>
+            </form>
+
+            <div class="mt-4 text-center">
+                <button type="button" onclick="resendOtpCode()" class="text-xs text-slate-500 hover:text-indigo-600 font-medium">
+                    Resend Code
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL 2: ADMIN QR PREVIEW MODAL ==================== -->
+    <div id="admin-qr-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 relative">
+            <button onclick="closeAdminQrModal()" class="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+            <div class="text-center">
+                <span id="modal-qr-category" class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">Category</span>
+                <h3 id="modal-qr-biz" class="text-lg font-bold text-slate-900 mt-2">Business Name</h3>
+                <p id="modal-qr-owner" class="text-xs text-slate-500">Owner • Email</p>
+                <p id="modal-qr-address" class="text-[11px] text-slate-400 mt-0.5">Address</p>
+
+                <div class="my-5 p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-center">
+                    <div id="admin-modal-qrcode" class="qr-container"></div>
+                </div>
+
+                <p id="modal-qr-url" class="text-xs font-mono text-slate-600 bg-slate-100 py-1.5 px-3 rounded-lg truncate mb-4">https://...</p>
+
+                <button onclick="downloadAdminModalQR()" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center justify-center gap-2">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Download QR PNG</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== FOOTER ==================== -->
+    <footer class="border-t border-slate-200 bg-white py-5 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-500">
+            © 2026 <strong>BizQR</strong> — Business QR Code Generator
+        </div>
+    </footer>
+
+    <!-- ==================== JAVASCRIPT APPLICATION LOGIC ==================== -->
+    <script>
+        const STORAGE_KEY = 'bizqr_records_v2';
+        const ADMIN_SESSION_KEY = 'bizqr_admin_authenticated';
+
+        // 3 Realistic Pre-Populated Sample Business Records
+        const SAMPLE_RECORDS = [
+            {
+                id: 'REQ-1001',
+                businessName: 'Artisan Roast Coffee Co.',
+                ownerName: 'Nadia Rahman',
+                email: 'nadia@artisanroast.io',
+                phone: '+1 (555) 234-8890',
+                url: 'https://artisanroast.io',
+                category: 'Food & Beverage',
+                address: '42 Roastery Lane, Portland',
+                color: '#1e1b4b',
+                emailVerified: true,
+                status: 'Active',
+                createdAt: '2026-11-28 09:42'
+            },
+            {
+                id: 'REQ-1002',
+                businessName: 'Nexus Cloud Solutions',
+                ownerName: 'Marcus Vance',
+                email: 'mvance@nexuscloud.dev',
+                phone: '+1 (555) 891-3302',
+                url: 'https://nexuscloud.dev',
+                category: 'Technology & SaaS',
+                address: '500 Tech Plaza, Suite 12',
+                color: '#4f46e5',
+                emailVerified: true,
+                status: 'Active',
+                createdAt: '2026-11-28 14:15'
+            },
+            {
+                id: 'REQ-1003',
+                businessName: 'Urban Thread Outfitters',
+                ownerName: 'Tariq Hassan',
+                email: 'hello@urbanthread.store',
+                phone: '+1 (555) 619-4421',
+                url: 'https://urbanthread.store',
+                category: 'Retail & E-Commerce',
+                address: '88 Fashion Ave, New York',
+                color: '#0f766e',
+                emailVerified: true,
+                status: 'Active',
+                createdAt: '2026-11-29 11:20'
+            }
+        ];
+
+        let isEmailVerified = false;
+        let verifiedEmailAddress = '';
+        let currentOtpCode = null;
+        let pendingAutoSubmit = false;
+        let lastGeneratedBiz = null;
+        let currentModalBusiness = null;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initStorage();
+            attachLiveFormListeners();
+            syncNavigationState();
+        });
+
+        function initStorage() {
+            if (!localStorage.getItem(STORAGE_KEY)) {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(SAMPLE_RECORDS));
+            }
+        }
+
+        function getRecords() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            } catch (e) {
+                return SAMPLE_RECORDS;
+            }
+        }
+
+        function saveRecords(list) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        }
+
+        // --- 1. NAVIGATION & AUTH STATE ---
+        function isAdminAuthenticated() {
+            return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+        }
+
+        function syncNavigationState() {
+            const publicNav = document.getElementById('public-nav');
+            const adminNav = document.getElementById('admin-nav');
+
+            if (isAdminAuthenticated()) {
+                publicNav.classList.add('hidden');
+                adminNav.classList.remove('hidden');
+                adminNav.classList.add('flex');
+            } else {
+                publicNav.classList.remove('hidden');
+                adminNav.classList.add('hidden');
+                adminNav.classList.remove('flex');
+            }
+        }
+
+        function navigateTo(view) {
+            if (view === 'dashboard' && !isAdminAuthenticated()) {
+                view = 'login';
+            }
+
+            ['landing', 'login', 'dashboard'].forEach(v => {
+                document.getElementById(`view-${v}`).classList.add('hidden');
+            });
+            document.getElementById(`view-${view}`).classList.remove('hidden');
+
+            // Update active styles on public nav
+            const homeBtn = document.getElementById('menu-home');
+            const loginBtn = document.getElementById('menu-login');
+            if (view === 'landing') {
+                homeBtn.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-indigo-50 text-indigo-600';
+                loginBtn.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center gap-1.5';
+            } else if (view === 'login') {
+                loginBtn.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-indigo-50 text-indigo-600 flex items-center gap-1.5';
+                homeBtn.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900 hover:bg-slate-100';
+            }
+
+            // Update active styles on authenticated admin nav
+            if (isAdminAuthenticated()) {
+                const authDash = document.getElementById('menu-dashboard');
+                authDash.className = view === 'dashboard'
+                    ? 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-indigo-50 text-indigo-600 transition-all flex items-center gap-1.5'
+                    : 'px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-all flex items-center gap-1.5';
+            }
+
+            if (view === 'dashboard') {
+                renderDashboardStats();
+                renderAdminTable();
+            }
+
+            lucide.createIcons();
+        }
+
+        // --- 2. LANDING PAGE: LIVE PREVIEW & EMAIL VERIFICATION ---
+        function attachLiveFormListeners() {
+            ['biz-name', 'biz-owner', 'biz-email', 'biz-phone', 'biz-url', 'biz-category', 'biz-address', 'biz-color'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('input', updateLivePreviewCard);
+            });
+        }
+
+        function setPresetColor(hex) {
+            document.getElementById('biz-color').value = hex;
+            updateLivePreviewCard();
+        }
+
+        function updateLivePreviewCard() {
+            const name = document.getElementById('biz-name').value.trim() || 'Your Business Name';
+            const owner = document.getElementById('biz-owner').value.trim() || 'Owner Name';
+            const email = document.getElementById('biz-email').value.trim() || 'owner@yourbusiness.com';
+            const phone = document.getElementById('biz-phone').value.trim() || '+1 (555) 234-5678';
+            const url = document.getElementById('biz-url').value.trim() || 'www.yourbusiness.com';
+            const address = document.getElementById('biz-address').value.trim() || '120 Market Street, Suite 400';
+            const category = document.getElementById('biz-category').value;
+            const color = document.getElementById('biz-color').value;
+
+            document.getElementById('preview-biz-name').textContent = name;
+            document.getElementById('preview-owner').textContent = owner;
+            document.getElementById('preview-email').textContent = email;
+            document.getElementById('preview-phone').textContent = phone;
+            document.getElementById('preview-url').textContent = url;
+            document.getElementById('preview-address').textContent = address;
+            document.getElementById('preview-category').textContent = category;
+            document.getElementById('color-hex-label').textContent = color;
+
+            document.getElementById('business-card-preview').style.background = `linear-gradient(135deg, ${color} 0%, #0f172a 100%)`;
+        }
+
+        function resetEmailVerification() {
+            const currentEmail = document.getElementById('biz-email').value.trim();
+            if (isEmailVerified && currentEmail !== verifiedEmailAddress) {
+                isEmailVerified = false;
+                verifiedEmailAddress = '';
+                document.getElementById('email-verified-badge').classList.add('hidden');
+                const btn = document.getElementById('verify-email-btn');
+                btn.disabled = false;
+                btn.className = 'px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-all shrink-0 flex items-center justify-center gap-1.5';
+                btn.innerHTML = '<i data-lucide="mail-check" class="w-4 h-4"></i><span>Verify Email</span>';
+                lucide.createIcons();
+            }
+        }
+
+        function initiateEmailVerification(autoGenerateAfter = false) {
+            const emailInput = document.getElementById('biz-email');
+            const email = emailInput.value.trim();
+
+            if (!email || !emailInput.checkValidity()) {
+                emailInput.reportValidity();
+                return;
+            }
+
+            if (isEmailVerified && verifiedEmailAddress === email) {
+                return;
+            }
+
+            pendingAutoSubmit = autoGenerateAfter;
+            currentOtpCode = String(Math.floor(100000 + Math.random() * 900000));
+
+            document.getElementById('otp-target-email').textContent = email;
+            document.getElementById('otp-input').value = '';
+            document.getElementById('otp-error-msg').classList.add('hidden');
+
+            const modal = document.getElementById('otp-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            document.getElementById('otp-demo-code').textContent = currentOtpCode;
+        }
+
+        function showOtpNotificationToast(email, code) {
+            const container = document.getElementById('toast-container');
+            container.innerHTML = `
+                <div class="pointer-events-auto bg-slate-900 text-white rounded-2xl p-4 shadow-2xl border border-slate-700 animate-toast">
+                    <div class="flex items-start gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0 mt-0.5">
+                            <i data-lucide="mail" class="w-5 h-5"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-400">Verification Email</span>
+                                <button onclick="this.closest('.animate-toast').remove()" class="text-slate-400 hover:text-white text-xs">✕</button>
+                            </div>
+                            <p class="text-xs text-slate-300 truncate mt-0.5">Sent to: <strong class="text-white">${escapeHtml(email)}</strong></p>
+                            <div class="mt-2 flex items-center justify-between bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
+                                <span class="font-mono font-bold text-base tracking-widest text-amber-300">${code}</span>
+                                <button type="button" onclick="applyOtpCode('${code}')" class="text-xs font-semibold text-indigo-300 hover:text-indigo-200 underline">Auto-Fill</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function applyOtpCode(code) {
+            document.getElementById('otp-input').value = code;
+        }
+
+        function resendOtpCode() {
+            const email = document.getElementById('biz-email').value.trim();
+            if (!email) return;
+            currentOtpCode = String(Math.floor(100000 + Math.random() * 900000));
+            document.getElementById('otp-demo-code').textContent = currentOtpCode;
+            document.getElementById('otp-error-msg').classList.add('hidden');
+        }
+
+        function closeOtpModal() {
+            const modal = document.getElementById('otp-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function verifyOtpSubmission(e) {
+            e.preventDefault();
+            const entered = document.getElementById('otp-input').value.trim();
+
+            if (entered !== currentOtpCode) {
+                document.getElementById('otp-error-msg').classList.remove('hidden');
+                return;
+            }
+
+            // Mark Email as Verified
+            isEmailVerified = true;
+            verifiedEmailAddress = document.getElementById('biz-email').value.trim();
+
+            document.getElementById('email-verified-badge').classList.remove('hidden');
+            const btn = document.getElementById('verify-email-btn');
+            btn.disabled = true;
+            btn.className = 'px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold shrink-0 flex items-center justify-center gap-1.5 cursor-default';
+            btn.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i><span>Verified</span>';
+            lucide.createIcons();
+
+            closeOtpModal();
+            document.getElementById('toast-container').innerHTML = '';
+
+            if (pendingAutoSubmit) {
+                pendingAutoSubmit = false;
+                finalizeBusinessQRGeneration();
+            }
+        }
+
+        function handleBusinessSubmit(e) {
+            e.preventDefault();
+            const email = document.getElementById('biz-email').value.trim();
+
+            // Require Email Verification before generating QR
+            if (!isEmailVerified || verifiedEmailAddress !== email) {
+                initiateEmailVerification(true);
+                return;
+            }
+
+            finalizeBusinessQRGeneration();
+        }
+
+        function normalizeWebsiteUrl(value) {
+            const website = value.trim();
+            return /^https?:\/\//i.test(website) ? website : `https://${website}`;
+        }
+
+        function finalizeBusinessQRGeneration() {
+            const record = {
+                id: 'REQ-' + Math.floor(1004 + Math.random() * 8995),
+                businessName: document.getElementById('biz-name').value.trim(),
+                ownerName: document.getElementById('biz-owner').value.trim(),
+                email: document.getElementById('biz-email').value.trim(),
+                phone: document.getElementById('biz-phone').value.trim(),
+                url: normalizeWebsiteUrl(document.getElementById('biz-url').value),
+                category: document.getElementById('biz-category').value,
+                address: document.getElementById('biz-address').value.trim(),
+                color: document.getElementById('biz-color').value,
+                emailVerified: true,
+                status: 'Active',
+                createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
+            };
+
+            const list = getRecords();
+            list.unshift(record);
+            saveRecords(list);
+
+            lastGeneratedBiz = record;
+            renderBusinessQRCode(record);
+        }
+
+        function buildBusinessVCard(biz) {
+            return [
+                'BEGIN:VCARD',
+                'VERSION:3.0',
+                `N:${biz.ownerName}`,
+                `FN:${biz.businessName}`,
+                `ORG:${biz.businessName}`,
+                `TITLE:${biz.category}`,
+                `TEL;TYPE=WORK,VOICE:${biz.phone}`,
+                `EMAIL;TYPE=PREF,INTERNET:${biz.email}`,
+                `ADR;TYPE=WORK:;;${biz.address}`,
+                `URL:${biz.url}`,
+                'END:VCARD'
+            ].join('\n');
+        }
+
+        function renderBusinessQRCode(biz) {
+            const container = document.getElementById('qrcode-output');
+            container.innerHTML = '';
+
+            new QRCode(container, {
+                text: buildBusinessVCard(biz),
+                width: 190,
+                height: 190,
+                colorDark: biz.color || '#1e1b4b',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.M
+            });
+
+            const pill = document.getElementById('qr-status-pill');
+            pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+            pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Generated';
+
+            document.getElementById('qr-verified-actions').classList.remove('hidden');
+        }
+
+        function downloadQRCode() {
+            const canvas = document.querySelector('#qrcode-output canvas');
+            const img = document.querySelector('#qrcode-output img');
+            const dataUrl = canvas ? canvas.toDataURL('image/png') : (img ? img.src : '');
+            if (!dataUrl) return;
+
+            const link = document.createElement('a');
+            const safeName = (lastGeneratedBiz?.businessName || 'business').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            link.download = `${safeName}-qr.png`;
+            link.href = dataUrl;
+            link.click();
+        }
+
+        function createAnotherQR() {
+            document.getElementById('business-qr-form').reset();
+            isEmailVerified = false;
+            verifiedEmailAddress = '';
+            document.getElementById('email-verified-badge').classList.add('hidden');
+
+            const btn = document.getElementById('verify-email-btn');
+            btn.disabled = false;
+            btn.className = 'px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-all shrink-0 flex items-center justify-center gap-1.5';
+            btn.innerHTML = '<i data-lucide="mail-check" class="w-4 h-4"></i><span>Verify Email</span>';
+
+            document.getElementById('qr-verified-actions').classList.add('hidden');
+            const pill = document.getElementById('qr-status-pill');
+            pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600';
+            pill.textContent = 'Ready';
+
+            document.getElementById('qrcode-output').innerHTML = `
+                <div id="qr-placeholder" class="text-center py-6 px-4">
+                    <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2">
+                        <i data-lucide="qr-code" class="w-6 h-6"></i>
+                    </div>
+                    <p class="text-xs font-semibold text-slate-700">Your QR Code Appears Here</p>
+                    <p class="text-[11px] text-slate-400 mt-1">Verify your email & submit the form to generate.</p>
+                </div>
+            `;
+            updateLivePreviewCard();
+            lucide.createIcons();
+        }
+
+        // --- 3. ADMIN LOGIN & DASHBOARD ---
+        function fillAdminCredentials() {
+            document.getElementById('admin-user').value = 'admin';
+            document.getElementById('admin-pass').value = 'admin999';
+        }
+
+        function handleAdminLogin(e) {
+            e.preventDefault();
+            const username = document.getElementById('admin-user').value.trim();
+            const password = document.getElementById('admin-pass').value.trim();
+
+            if (username === 'admin' && password === 'admin999') {
+                sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+                document.getElementById('login-error-box').classList.add('hidden');
+                syncNavigationState();
+                navigateTo('dashboard');
+            } else {
+                document.getElementById('login-error-box').classList.remove('hidden');
+            }
+        }
+
+        function handleAdminLogout() {
+            sessionStorage.removeItem(ADMIN_SESSION_KEY);
+            syncNavigationState();
+            navigateTo('landing');
+        }
+
+        function renderDashboardStats() {
+            const list = getRecords();
+            const total = list.length;
+            const verified = list.filter(r => r.emailVerified).length;
+            const active = list.filter(r => r.status === 'Active').length;
+
+            document.getElementById('kpi-total').textContent = total;
+            document.getElementById('kpi-verified').textContent = verified;
+            document.getElementById('kpi-active').textContent = active;
+        }
+
+        function renderAdminTable() {
+            const list = getRecords();
+            const search = document.getElementById('admin-search').value.toLowerCase().trim();
+            const statusFilter = document.getElementById('admin-status-filter').value;
+
+            const filtered = list.filter(item => {
+                const matchesSearch =
+                    item.businessName.toLowerCase().includes(search) ||
+                    item.email.toLowerCase().includes(search) ||
+                    item.ownerName.toLowerCase().includes(search);
+                const matchesStatus = statusFilter === 'all' || item.status === statusFilter;
+                return matchesSearch && matchesStatus;
+            });
+
+            const tbody = document.getElementById('admin-table-body');
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-10 text-center text-slate-400 text-xs">
+                            No records found.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => {
+                const isActive = item.status === 'Active';
+                const statusBadge = isActive
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200';
+
+                return `
+                    <tr class="hover:bg-slate-50/80 transition-colors">
+                        <td class="py-3.5 px-4">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${item.color}"></span>
+                                <div>
+                                    <div class="font-semibold text-slate-900">${escapeHtml(item.businessName)}</div>
+                                    <a href="${escapeHtml(item.url)}" target="_blank" class="text-xs text-indigo-600 hover:underline truncate block max-w-[180px]">${escapeHtml(item.url)}</a>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3.5 px-4 text-xs font-medium text-slate-800">
+                            ${escapeHtml(item.ownerName)}
+                        </td>
+                        <td class="py-3.5 px-4">
+                            <div class="text-xs text-slate-700">${escapeHtml(item.email)}</div>
+                            <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded mt-0.5">
+                                <i data-lucide="check-circle-2" class="w-3 h-3"></i> Verified
+                            </span>
+                        </td>
+                        <td class="py-3.5 px-4">
+                            <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">${escapeHtml(item.category)}</span>
+                        </td>
+                        <td class="py-3.5 px-4 text-xs text-slate-500 font-mono">
+                            ${escapeHtml(item.createdAt)}
+                        </td>
+                        <td class="py-3.5 px-4">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${statusBadge}">
+                                ${item.status}
+                            </span>
+                        </td>
+                        <td class="py-3.5 px-4 text-right">
+                            <div class="inline-flex items-center gap-1.5">
+                                <button onclick="openAdminQrModal('${item.id}')" title="Preview QR Code" class="p-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 transition-colors">
+                                    <i data-lucide="qr-code" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="toggleRecordStatus('${item.id}')" title="Approve / Revoke Status" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
+                                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="deleteRecord('${item.id}')" title="Delete Record" class="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition-colors">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function toggleRecordStatus(id) {
+            const list = getRecords();
+            const idx = list.findIndex(r => r.id === id);
+            if (idx !== -1) {
+                list[idx].status = list[idx].status === 'Active' ? 'Revoked' : 'Active';
+                saveRecords(list);
+                renderDashboardStats();
+                renderAdminTable();
+            }
+        }
+
+        function deleteRecord(id) {
+            const list = getRecords().filter(r => r.id !== id);
+            saveRecords(list);
+            renderDashboardStats();
+            renderAdminTable();
+        }
+
+        function openAdminQrModal(id) {
+            const biz = getRecords().find(r => r.id === id);
+            if (!biz) return;
+            currentModalBusiness = biz;
+
+            document.getElementById('modal-qr-category').textContent = biz.category;
+            document.getElementById('modal-qr-biz').textContent = biz.businessName;
+            document.getElementById('modal-qr-owner').textContent = `${biz.ownerName} • ${biz.email}`;
+            document.getElementById('modal-qr-address').textContent = biz.address || '';
+            document.getElementById('modal-qr-url').textContent = biz.url;
+
+            const container = document.getElementById('admin-modal-qrcode');
+            container.innerHTML = '';
+
+            new QRCode(container, {
+                text: buildBusinessVCard(biz),
+                width: 180,
+                height: 180,
+                colorDark: biz.color || '#1e1b4b',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.M
+            });
+
+            const modal = document.getElementById('admin-qr-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeAdminQrModal() {
+            const modal = document.getElementById('admin-qr-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function downloadAdminModalQR() {
+            const canvas = document.querySelector('#admin-modal-qrcode canvas');
+            if (!canvas || !currentModalBusiness) return;
+            const link = document.createElement('a');
+            const safeName = currentModalBusiness.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            link.download = `${safeName}-qr.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+
+        function exportCSV() {
+            const list = getRecords();
+            const headers = ['ID', 'Business Name', 'Owner', 'Email', 'Phone', 'Website URL', 'Category', 'Address', 'Status', 'Date'];
+            const rows = list.map(r => [
+                r.id, r.businessName, r.ownerName, r.email, r.phone, r.url, r.category, r.address || '', r.status, r.createdAt
+            ].map(val => `"${String(val).replace(/"/g, '""')}"`).join(','));
+
+            const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement('a');
+            link.setAttribute('href', encodedUri);
+            link.setAttribute('download', 'bizqr_submissions.csv');
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
